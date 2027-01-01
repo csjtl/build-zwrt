@@ -1,0 +1,63 @@
+name: Poll upstream ZWRT
+
+on:
+  schedule:
+    - cron: "17 * * * *"   # 每小时 :17
+  workflow_dispatch:
+
+jobs:
+  poll:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check upstream latest commit
+        id: up
+        run: |
+          SHA=$(git ls-remote https://github.com/fxfall/ZWRT.git refs/heads/next | cut -f1)
+          SHORT=${SHA::7}
+          echo "sha=$SHA" >> $GITHUB_OUTPUT
+          echo "short=$SHORT" >> $GITHUB_OUTPUT
+          echo "Upstream next = $SHA ($SHORT)"
+
+      - name: Check if build already exists for this SHA
+        id: check
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const short = "${{ steps.up.outputs.short }}";
+            const { data: releases } = await github.rest.repos.listReleases({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              per_page: 20,
+            });
+            // 简单判断：release name 或 body 里是否已经出现该 SHA 前 7 位
+            const exists = releases.some(r =>
+              (r.name || '').includes(short) || (r.body || '').includes(short)
+            );
+            core.setOutput("exists", exists.toString());
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Trigger build for new commit
+        if: steps.check.outputs.exists == 'false'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            await github.rest.actions.createWorkflowDispatch({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              workflow_id: "build-zwrt.yml",
+              ref: "main",
+              inputs: {
+                device_slugs: "zte_g7615v2",
+                zwrt_ref: "${{ steps.up.outputs.sha }}",
+                all_kmods: "true",
+              },
+            });
+            core.info(`Triggered build for upstream commit ${{ steps.up.outputs.short }}`);
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
