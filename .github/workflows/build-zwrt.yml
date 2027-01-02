@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       device_slugs:
-        description: "设备 slug：all 或逗号分隔的 slug 列表（如 zte_g7615v2,zte_g7615）"
+        description: "设备 slug：all 或逗号分隔（当前仅支持 zte_g7615v2）"
         required: true
         default: "zte_g7615v2"
       zwrt_ref:
@@ -19,6 +19,30 @@ on:
         description: "启用 ALL_KMODS + 硬件裁剪"
         type: boolean
         default: true
+      build_oaf:
+        description: "同时生成 OAF 规则包（oaf.db v3 + custom_oaf.cfg）"
+        type: boolean
+        default: true
+      oaf_source:
+        description: "OAF 规则源：auto / f7005 / oaf-cfg"
+        required: false
+        default: "auto"
+      feed_url:
+        description: "第三方 Feed 源地址（可选）"
+        required: false
+        default: ""
+      feed_name:
+        description: "第三方 Feed 名称"
+        required: false
+        default: "thirdparty"
+      plugin_repo:
+        description: "第三方单插件仓库地址（可选）"
+        required: false
+        default: ""
+      plugin_name:
+        description: "单插件目录名"
+        required: false
+        default: "custom-plugin"
 
 permissions:
   contents: write
@@ -33,11 +57,9 @@ jobs:
       count: ${{ steps.plan.outputs.count }}
     steps:
       - uses: actions/checkout@v4
-
-      - name: Plan matrix from devices.json
+      - name: Plan matrix
         id: plan
         run: |
-          echo "Selected: ${{ inputs.device_slugs }}"
           {
             echo "matrix<<EOF"
             python3 scripts/plan-matrix.py \
@@ -45,7 +67,6 @@ jobs:
               --select "${{ inputs.device_slugs }}"
             echo "EOF"
           } >> $GITHUB_OUTPUT
-
           COUNT=$(python3 scripts/plan-matrix.py \
             --devices-json configs/devices.json \
             --select "${{ inputs.device_slugs }}" \
@@ -64,7 +85,6 @@ jobs:
       CCACHE_COMPILERCHECK: content
       CCACHE_SLOPPINESS: file_macro,locale,time_macros
       CCACHE_MAXSIZE: 4G
-
     steps:
       - uses: actions/checkout@v4
 
@@ -78,6 +98,26 @@ jobs:
           fi
           echo "sha=$(git -C zwrt rev-parse --short HEAD)" >> $GITHUB_OUTPUT
 
+      - name: Add third-party feed
+        if: inputs.feed_url != ''
+        working-directory: zwrt
+        run: |
+          echo "src-git ${{ inputs.feed_name }} ${{ inputs.feed_url }}" >> feeds.conf.default
+          tail -n 3 feeds.conf.default
+
+      - name: Clone third-party plugin
+        if: inputs.plugin_repo != ''
+        run: |
+          mkdir -p zwrt/package/custom
+          git clone --depth=1 "${{ inputs.plugin_repo }}" "zwrt/package/custom/${{ inputs.plugin_name }}"
+
+      # ---------- feeds update/install（先于 config） ----------
+      - name: Update & install feeds
+        working-directory: zwrt
+        run: |
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
       - name: Generate .config for ${{ matrix.slug }}
         run: |
           bash scripts/gen-config.sh \
@@ -86,11 +126,13 @@ jobs:
             ".config" \
             "configs/common.config"
 
-      - name: Apply config
+      # ---------- defconfig + oldconfig 消除配置不同步警告 ----------
+      - name: Apply config and sync
         run: |
           cp .config zwrt/.config
           cd zwrt
           make defconfig
+          make oldconfig
 
       - name: Prune irrelevant kmods
         if: inputs.all_kmods
@@ -137,41 +179,109 @@ jobs:
         env:
           MATRIX_SLUG: ${{ matrix.slug }}
 
-      - name: Upload artifact
+      - name: Upload firmware artifact
         uses: actions/upload-artifact@v4
         with:
           name: firmware-${{ matrix.slug }}
           path: release/*.zip
           retention-days: 30
 
+  oaf-pack:
+    needs: plan
+    if: inputs.build_oaf
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Clone ZWRT (master)
+        run: |
+          git clone --depth=1 -b master https://github.com/fxfall/ZWRT.git zwrt
+          if [ -n "${{ inputs.zwrt_ref }}" ]; then
+            git -C zwrt fetch --depth=1 origin "${{ inputs.zwrt_ref }}"
+            git -C zwrt checkout FETCH_HEAD
+          fi
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fonts-wqy-microhei zip
+          python3 -m pip install --upgrade pillow
+
+      - name: Generate OAF pack
+        run: |
+          python3 scripts/generate_oaf_pack.py \
+            --zwrt-dir zwrt \
+            --out-dir oaf-out \
+            --source "${{ inputs.oaf_source }}"
+
+      - name: Pack bundle
+        run: |
+          mkdir -p release
+          cd oaf-out
+          sha256sum oaf.db custom_oaf.cfg > SHA256SUMS
+          cat > README.txt <<EOF
+          OAF 规则包（由 generate_oaf_pack.py 自动生成）
+
+          文件说明：
+            oaf.db          ZOAF v3 二进制数据库（含图标），可上传到 /etc/sqm-npu/oaf.db
+            custom_oaf.cfg  文本规则，可导入 LuCI 规则中心或放到 /etc/sqm-npu/custom_oaf.cfg
+            SHA256SUMS      校验和
+
+          注意：custom_oaf.cfg 优先级高于 oaf.db，两者不要同时使用。
+          EOF
+          zip -r ../release/oaf-bundle.zip oaf.db custom_oaf.cfg SHA256SUMS README.txt
+          ls -lh ../release/
+
+      - name: Upload oaf artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: oaf-bundle
+          path: release/oaf-bundle.zip
+          retention-days: 30
+
   release:
-    needs: [plan, build]
-    if: needs.plan.outputs.count != '0' && needs.build.result != 'cancelled'
+    needs: [plan, build, oaf-pack]
+    if: |
+      always() &&
+      needs.plan.result == 'success' &&
+      needs.plan.outputs.count != '0' &&
+      needs.build.result == 'success' &&
+      (needs.oaf-pack.result == 'success' || needs.oaf-pack.result == 'skipped')
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
-      - name: Download all firmware artifacts
+      - name: Download firmware artifacts
         uses: actions/download-artifact@v4
         with:
           pattern: firmware-*
           merge-multiple: true
           path: release
 
-      - name: Show release contents
+      - name: Download oaf artifact (optional)
+        if: needs.oaf-pack.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: oaf-bundle
+          path: release
+
+      - name: Show contents
         run: ls -lh release/
 
       - name: Publish Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: zwrt-${{ github.run_number }}
-          name: "ZWRT Build #${{ github.run_number }} (${{ needs.plan.outputs.count }} device(s))"
+          name: "ZWRT Build #${{ github.run_number }}"
           body: |
             - Devices: `${{ inputs.device_slugs }}`
             - ZWRT: `fxfall/ZWRT@master` @ `${{ inputs.zwrt_ref || 'latest' }}`
             - ALL_KMODS: `${{ inputs.all_kmods }}`
-            - 每个设备产出一个 zip（内含 sysupgrade.bin / initramfs.itb / SHA256SUMS / README.txt）
-          files: release/*.zip
+            - OAF pack: `${{ inputs.build_oaf }}`
+            - 固件 zip 内含 sysupgrade.bin / initramfs.itb / SHA256SUMS / README.txt
+            - oaf-bundle.zip 内含 oaf.db (v3) / custom_oaf.cfg / SHA256SUMS
+          files: release/*
           draft: false
           prerelease: false
 
@@ -185,7 +295,7 @@ jobs:
       - name: Generate pages site
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          ZWRT_SHA: ${{ needs.build.outputs.zwrt_sha || '' }}
+          ZWRT_SHA: ${{ inputs.zwrt_ref || 'master' }}
         run: python3 scripts/gen-pages-site.py
 
       - name: Deploy to GitHub Pages

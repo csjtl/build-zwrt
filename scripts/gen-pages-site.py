@@ -1,8 +1,5 @@
 #!/usr/bin/env python3
-"""
-动态生成 GitHub Pages 站点（pages/index.html）。
-仓库中不存放任何 .html 文件；页面每次构建时由本脚本生成。
-"""
+"""动态生成 Pages 站点（pages/index.html）。仓库中不存放 .html。"""
 import json
 import os
 import re
@@ -27,35 +24,39 @@ try:
     with urllib.request.urlopen(req) as resp:
         releases = json.load(resp)
 except Exception as e:
-    print(f"gen-pages-site: failed to fetch releases: {e}", file=sys.stderr)
+    print(f"gen-pages-site: fetch failed: {e}", file=sys.stderr)
     releases = []
 
-zip_re = re.compile(r"^(.+)-zwrt-(\d+)\.zip$")
-items = []
+firmware_re = re.compile(r"^(.+)-zwrt-(\d+)\.zip$")
+oaf_re = re.compile(r"^oaf-bundle\.zip$")
 
+items = []
 for rel in releases:
     tag = rel.get("tag_name", "")
     assets = rel.get("assets", [])
-    zips = []
+    zips, oaf = [], None
     for a in assets:
-        m = zip_re.match(a["name"])
+        nm = a["name"]
+        m = firmware_re.match(nm)
         if m:
-            zips.append(
-                {
-                    "slug": m.group(1),
-                    "build": m.group(2),
-                    "url": a["browser_download_url"],
-                    "size": a.get("size", 0),
-                }
-            )
-    if zips:
-        items.append(
-            {
-                "tag": tag,
-                "published_at": rel.get("published_at", ""),
-                "zips": zips,
+            zips.append({
+                "slug": m.group(1),
+                "build": m.group(2),
+                "url": a["browser_download_url"],
+                "size": a.get("size", 0),
+            })
+        elif oaf_re.match(nm):
+            oaf = {
+                "url": a["browser_download_url"],
+                "size": a.get("size", 0),
             }
-        )
+    if zips or oaf:
+        items.append({
+            "tag": tag,
+            "published_at": rel.get("published_at", ""),
+            "zips": zips,
+            "oaf": oaf,
+        })
 
 items.sort(key=lambda x: x["published_at"], reverse=True)
 
@@ -127,8 +128,12 @@ window.__ZWRT_DATA__ = __DATA_JSON__;
       const mb = (z.size / 1024 / 1024).toFixed(1);
       return '<li><a href="' + esc(z.url) + '">' + esc(z.slug) + ' (' + mb + ' MB)</a></li>';
     }).join('');
+    const oaf = r.oaf
+      ? '<li><a href="' + esc(r.oaf.url) + '">oaf-bundle.zip (' +
+        (r.oaf.size / 1024 / 1024).toFixed(1) + ' MB)</a></li>'
+      : '';
     return '<div class="rel"><div class="tag">' + esc(r.tag) + '</div>' +
-           '<ul class="zips">' + zips + '</ul></div>';
+           '<ul class="zips">' + zips + oaf + '</ul></div>';
   }).join('');
 })();
 </script>
@@ -140,4 +145,4 @@ html = HTML_TEMPLATE.replace("__DATA_JSON__", data_json)
 out = Path("pages/index.html")
 out.parent.mkdir(parents=True, exist_ok=True)
 out.write_text(html, encoding="utf-8")
-print(f"gen-pages-site: wrote {out} ({len(items)} releases, {sum(len(r['zips']) for r in items)} zips)")
+print(f"gen-pages-site: wrote {out} ({len(items)} releases)")
