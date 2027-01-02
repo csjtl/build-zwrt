@@ -1,0 +1,228 @@
+# 未匹配的品牌 key（说明 signatures.src 中没有对应应用，可考虑从 BUILTIN 中删除）
+# 或（如果你想保留此 key 供未来应用使用，可以忽略）
+
+## 未匹配 key
+  - Amazon Prime Video
+  - Battle.net
+  - Blizzard
+  - B站
+  - CSGO
+  - CloudFront
+  - DOTA2
+  - DoH
+  - Google Cloud
+  - LOL
+  - NTP
+  - Office
+  - Sing-Box
+  - TIM
+  - V2Ray
+  - Valorant
+  - jsDelivr
+  - 守望先锋
+  - 必应
+  - 无畏契约
+  - 阿里云盘 Lite
+  - 魔兽世界
+
+## 未覆盖的应用（前 200 个）
+  - 115网盘
+  - 12306
+  - 12377
+  - 123云盘
+  - 1688
+  - 17173游戏
+  - 17LIVE
+  - 1905电影
+  - 1Password
+  - 1号店
+  - 2345
+  - 2345软件大全
+  - 360安全卫士
+  - 360手机助手
+  - 360软件管家
+  - 36氪
+  - 37网游
+  - 3DM
+  - 4399游戏
+  - 51Talk
+  - 58同城
+  - 5sing
+  - 7k7k游戏
+  - 91porn
+  - AMD
+  - AOL Mail
+  - ASOS
+  - AcFun
+  - Adidas
+  - Adobe
+  - Affirm
+  - Agoda
+  - Airbnb
+  - Airtable
+  - Akamai
+  - AliExpress
+  - Amazon Music
+  - American Express
+  - Among Us
+  - AnyDesk
+  - Apache
+  - Apex Legends
+  - App Store
+  - Apple TV+
+  - Arena of Valor
+  - Ars Technica
+  - Asana
+  - Audible
+  - Audiomack
+  - Autodesk
+  - Avast
+  - BBC
+  - BOSS直聘
+  - Bandcamp
+  - BangBros
+  - Behance
+  - Best Buy
+  - Bigo Live
+  - Binance
+  - Bitbucket
+  - Bitdefender
+  - Bitget
+  - Bitwarden
+  - Blogger
+  - Blued
+  - Bluesky
+  - Bolt
+  - Booking
+  - Box
+  - Brave
+  - Brazzers
+  - Bumble
+  - Bybit
+  - CCTV5
+  - CNN
+  - CSDN
+  - Calendly
+  - Candy Crush
+  - Canva
+  - Cash App
+  - Character.AI
+  - ChatGPT
+  - Chaturbate
+  - Chime
+  - Claude
+  - Clubhouse
+  - Codecademy
+  - Coinbase
+  - Costco
+  - Coursera
+  - Crunchyroll
+  - Crypto.com
+  - Cursor
+  - DLive
+  - Dailymotion
+  - Daum
+  - DeepL
+  - DeepSeek
+  - Deezer
+  - Deliveroo
+  - DeviantArt
+  - DigitalOcean
+  - Docker
+  - DoorDash
+  - Dota 2
+  - Dribbble
+  - DuckDuckGo
+  - Duolingo
+  - EA
+  - ESPN
+  - ElevenLabs
+  - Engadget
+  - Etsy
+  - Evernote
+  - Expedia
+  - ExpressVPN
+  - Facebook
+  - Fastly
+  - Fastmail
+  - Figma
+  - FileHippo
+  - Firefox
+  - Fiverr
+  - Flickr
+  - Flipkart
+  - Foodpanda
+  - Free Fire
+  - GMX
+  - GOG
+  - Gab
+  - Gate.io
+  - Gemini
+  - GitHub Copilot
+  - Gitee
+  - Glassdoor
+  - Gmail
+  - GoDaddy
+  - Google Docs
+  - Google Meet
+  - Google Pay
+  - Google Play
+  - Google 翻译
+  - Grab
+  - Grammarly
+  - Grindr
+  - Grok
+  - Groq
+  - Grubhub
+  - H&M
+  - HTX
+  - Hacker News
+  - Hanime
+  - Hilton
+  - Hinge
+  - Home Depot
+  - Hugging Face
+  - Hulu
+  - IBM
+  - IMDb
+  - IT之家
+  - Imgur
+  - Indeed
+  - Instacart
+  - Instagram
+  - Jira
+  - Just Eat
+  - KakaoTalk
+  - Kayak
+  - Khan Academy
+  - Kick
+  - Kimi
+  - Klarna
+  - Kling
+  - Kraken
+  - KuCoin
+  - Kubernetes
+  - LM Studio
+  - Last.fm
+  - LastPass
+  - Lazada
+  - LeetCode
+  - Linear
+  - Linode
+  - LiveJasmin
+  - LiveMe
+  - Loom
+  - Lowe's
+  - Lyft
+  - MEGA
+  - Macy's
+  - Mail.ru
+  - Malwarebytes
+  - Marriott
+  - MasterClass
+  - Mastercard
+  - Mastodon
+  - McAfee
+  - MediaFire
+  - Medium
+  - Mercado Libre

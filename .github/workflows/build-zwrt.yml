@@ -27,6 +27,14 @@ on:
         description: "OAF 规则源：auto / f7005 / oaf-cfg"
         required: false
         default: "auto"
+      oaf_fetch_icons:
+        description: "远程拉取 Actions-OpenWrt-ponwrt 图标库"
+        type: boolean
+        default: true
+      oaf_offline_icons:
+        description: "禁用 favicon 联网抓取，只用本地图标"
+        type: boolean
+        default: false
       feed_url:
         description: "第三方 Feed 源地址（可选）"
         required: false
@@ -111,7 +119,6 @@ jobs:
           mkdir -p zwrt/package/custom
           git clone --depth=1 "${{ inputs.plugin_repo }}" "zwrt/package/custom/${{ inputs.plugin_name }}"
 
-      # ---------- feeds update/install（先于 config） ----------
       - name: Update & install feeds
         working-directory: zwrt
         run: |
@@ -126,7 +133,6 @@ jobs:
             ".config" \
             "configs/common.config"
 
-      # ---------- defconfig + oldconfig 消除配置不同步警告 ----------
       - name: Apply config and sync
         run: |
           cp .config zwrt/.config
@@ -144,7 +150,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.ccache
-          key: zwrt-ccache-${{ github.run_id }}
+          key: zwrt-ccache-${{ hashFiles('configs/common.config', 'configs/kmod-exclusions.conf') }}
           restore-keys: |
             zwrt-ccache-
 
@@ -153,7 +159,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: zwrt/dl
-          key: zwrt-dl-${{ github.run_id }}
+          key: zwrt-dl-${{ hashFiles('configs/common.config') }}
           restore-keys: |
             zwrt-dl-
 
@@ -162,22 +168,43 @@ jobs:
         run: |
           make -j$(nproc) IGNORE_ERRORS=m || make -j1 V=s
 
+      # ------------------------------------------------------------
+      # 修复：通过文件精确匹配定位产物目录，不依赖 slug 字符串截断
+      # ------------------------------------------------------------
       - name: Pack single zip
         run: |
-          BIN_DIR=$(find zwrt/bin/targets -maxdepth 3 -type d -name "*${MATRIX_SLUG%_*}" 2>/dev/null | head -1)
+          set -euo pipefail
+          SLUG="${{ matrix.slug }}"
+          echo "Looking for artifacts of: $SLUG"
+
+          # 1. 直接找包含 *<slug>*sysupgrade*.bin 文件的目录
+          BIN_DIR=$(find zwrt/bin/targets -type f -name "*${SLUG}*squashfs-sysupgrade.bin" 2>/dev/null \
+                    | head -1 | xargs -r dirname)
+
+          # 2. 回退：找 targets/<vendor>/<subtarget> 这类二级目录
           if [ -z "$BIN_DIR" ]; then
-            BIN_DIR=$(find zwrt/bin/targets -maxdepth 2 -type d | tail -1)
+            echo "未通过文件名定位，回退到二级目录扫描..."
+            BIN_DIR=$(find zwrt/bin/targets -mindepth 2 -maxdepth 2 -type d 2>/dev/null \
+                      | head -1)
           fi
+
+          # 3. 仍然找不到就列出目录结构并失败
+          if [ -z "$BIN_DIR" ]; then
+            echo "::error::无法定位产物目录"
+            find zwrt/bin/targets -maxdepth 3 -type d 2>/dev/null || true
+            exit 1
+          fi
+
           echo "Using bin dir: $BIN_DIR"
+          ls -lh "$BIN_DIR" || true
+
           python3 scripts/pack-firmware.py \
-            --slug "${{ matrix.slug }}" \
+            --slug "$SLUG" \
             --bin-dir "$BIN_DIR" \
             --build-num "${{ github.run_number }}" \
             --zwrt-sha "${{ steps.zwrt.outputs.sha }}" \
             --device-name "${{ matrix.name }}" \
             --output-dir "release"
-        env:
-          MATRIX_SLUG: ${{ matrix.slug }}
 
       - name: Upload firmware artifact
         uses: actions/upload-artifact@v4
@@ -201,6 +228,37 @@ jobs:
             git -C zwrt fetch --depth=1 origin "${{ inputs.zwrt_ref }}"
             git -C zwrt checkout FETCH_HEAD
           fi
+          echo "ZWRT @ $(git -C zwrt rev-parse --short HEAD)"
+
+      - name: Fetch remote OAF icon library
+        if: inputs.oaf_fetch_icons
+        run: |
+          set -euo pipefail
+          ICON_REPO="61555012/Actions-OpenWrt-ponwrt"
+          ICON_PATH="www/luci-static/resources/oaf/app_icons"
+          DEST="configs/oaf/app_icons"
+
+          if [ -d "$DEST" ] && [ -n "$(ls -A "$DEST" 2>/dev/null)" ]; then
+            echo "本地图标目录已有 $(ls "$DEST" | wc -l) 个图标，跳过远程拉取"
+            exit 0
+          fi
+
+          echo "开始从 $ICON_REPO 拉取图标到 $DEST"
+          TMP=$(mktemp -d)
+          trap "rm -rf $TMP" EXIT
+
+          git clone --depth 1 --filter=blob:none --sparse \
+            "https://github.com/${ICON_REPO}.git" "$TMP/repo"
+          git -C "$TMP/repo" sparse-checkout set "$ICON_PATH"
+
+          if [ -d "$TMP/repo/$ICON_PATH" ]; then
+            mkdir -p "$DEST"
+            cp "$TMP/repo/$ICON_PATH"/* "$DEST/" 2>/dev/null || true
+            COUNT=$(ls "$DEST" | wc -l)
+            echo "已拉取 $COUNT 个图标到 $DEST"
+          else
+            echo "::warning::远程图标路径 $ICON_PATH 不存在，跳过"
+          fi
 
       - name: Install dependencies
         run: |
@@ -213,27 +271,46 @@ jobs:
           python3 scripts/generate_oaf_pack.py \
             --zwrt-dir zwrt \
             --out-dir oaf-out \
-            --source "${{ inputs.oaf_source }}"
+            --source "${{ inputs.oaf_source }}" \
+            ${{ inputs.oaf_offline_icons && '--offline-icons' || '' }}
 
       - name: Pack bundle
         run: |
+          set -euo pipefail
           mkdir -p release
           cd oaf-out
+          ls -lh
+
+          python3 - <<'PY'
+          import os, struct, zlib
+          p = "oaf.db"
+          b = open(p, "rb").read()
+          magic, ver, flags, _, recs, payload, crc = struct.unpack("<4sHHQIII", b[:28])
+          assert magic == b"ZOAF", "无效的 ZOAF 头部"
+          assert ver == 3, f"期望 ZOAF v3，实际 v{ver}"
+          assert len(b) == 28 + payload, "长度不匹配"
+          assert (zlib.crc32(b[28:]) & 0xffffffff) == crc, "CRC32 校验失败"
+          print(f"oaf.db: ZOAF v{ver}, {recs} 条记录, {len(b)} 字节")
+          PY
+
           sha256sum oaf.db custom_oaf.cfg > SHA256SUMS
-          cat > README.txt <<EOF
-          OAF 规则包（由 generate_oaf_pack.py 自动生成）
+          cat > README.txt <<'EOF'
+          OAF 规则包（由 ZWRT-AutoBuild 自动生成）
 
           文件说明：
-            oaf.db          ZOAF v3 二进制数据库（含图标），可上传到 /etc/sqm-npu/oaf.db
-            custom_oaf.cfg  文本规则，可导入 LuCI 规则中心或放到 /etc/sqm-npu/custom_oaf.cfg
+            oaf.db          ZOAF v3 二进制数据库（含图标），
+                            上传到路由器的 /etc/sqm-npu/oaf.db
+            custom_oaf.cfg  文本规则，可导入 LuCI 规则中心，
+                            或放到 /etc/sqm-npu/custom_oaf.cfg 热加载
             SHA256SUMS      校验和
 
           注意：custom_oaf.cfg 优先级高于 oaf.db，两者不要同时使用。
           EOF
+
           zip -r ../release/oaf-bundle.zip oaf.db custom_oaf.cfg SHA256SUMS README.txt
           ls -lh ../release/
 
-      - name: Upload oaf artifact
+      - name: Upload OAF artifact
         uses: actions/upload-artifact@v4
         with:
           name: oaf-bundle
@@ -259,7 +336,7 @@ jobs:
           merge-multiple: true
           path: release
 
-      - name: Download oaf artifact (optional)
+      - name: Download OAF artifact (optional)
         if: needs.oaf-pack.result == 'success'
         uses: actions/download-artifact@v4
         with:
