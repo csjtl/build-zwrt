@@ -8,7 +8,7 @@ on:
         required: true
         default: "zte_g7615v2"
       zwrt_ref:
-        description: "ZWRT 提交 SHA（留空则用 next 分支最新）"
+        description: "ZWRT 提交 SHA（留空则用 master 分支最新）"
         required: false
         default: ""
       enable_ccache:
@@ -26,7 +26,6 @@ permissions:
   id-token: write
 
 jobs:
-  # ---------- 1. 读取 devices.json，生成构建矩阵 ----------
   plan:
     runs-on: ubuntu-24.04
     outputs:
@@ -54,7 +53,6 @@ jobs:
           echo "count=$COUNT" >> $GITHUB_OUTPUT
           echo "Will build $COUNT device(s)"
 
-  # ---------- 2. 按矩阵逐一编译 ----------
   build:
     needs: plan
     runs-on: ubuntu-24.04
@@ -70,10 +68,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Clone ZWRT
+      - name: Clone ZWRT (master)
         id: zwrt
         run: |
-          git clone --depth=1 -b next https://github.com/fxfall/ZWRT.git zwrt
+          git clone --depth=1 -b master https://github.com/fxfall/ZWRT.git zwrt
           if [ -n "${{ inputs.zwrt_ref }}" ]; then
             git -C zwrt fetch --depth=1 origin "${{ inputs.zwrt_ref }}"
             git -C zwrt checkout FETCH_HEAD
@@ -146,7 +144,6 @@ jobs:
           path: release/*.zip
           retention-days: 30
 
-  # ---------- 3. 汇总所有 zip，一次性发布 Release ----------
   release:
     needs: [plan, build]
     if: needs.plan.outputs.count != '0' && needs.build.result != 'cancelled'
@@ -171,14 +168,13 @@ jobs:
           name: "ZWRT Build #${{ github.run_number }} (${{ needs.plan.outputs.count }} device(s))"
           body: |
             - Devices: `${{ inputs.device_slugs }}`
-            - ZWRT: `fxfall/ZWRT@next` @ `${{ inputs.zwrt_ref || 'latest' }}`
+            - ZWRT: `fxfall/ZWRT@master` @ `${{ inputs.zwrt_ref || 'latest' }}`
             - ALL_KMODS: `${{ inputs.all_kmods }}`
             - 每个设备产出一个 zip（内含 sysupgrade.bin / initramfs.itb / SHA256SUMS / README.txt）
           files: release/*.zip
           draft: false
           prerelease: false
 
-  # ---------- 4. 生成并部署 Pages ----------
   pages:
     needs: [build, release]
     if: always() && needs.release.result == 'success'

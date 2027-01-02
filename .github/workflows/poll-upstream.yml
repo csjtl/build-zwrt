@@ -14,14 +14,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Check upstream latest commit
+      - name: Check upstream latest commit (master)
         id: up
         run: |
-          SHA=$(git ls-remote https://github.com/fxfall/ZWRT.git refs/heads/next | cut -f1)
+          SHA=$(git ls-remote https://github.com/fxfall/ZWRT.git refs/heads/master | cut -f1)
           SHORT=${SHA::7}
           echo "sha=$SHA" >> $GITHUB_OUTPUT
           echo "short=$SHORT" >> $GITHUB_OUTPUT
-          echo "Upstream next = $SHA ($SHORT)"
+          echo "Upstream master = $SHA ($SHORT)"
 
       - name: Check if build already exists for this SHA
         id: check
@@ -34,7 +34,6 @@ jobs:
               repo: context.repo.repo,
               per_page: 20,
             });
-            // 简单判断：release name 或 body 里是否已经出现该 SHA 前 7 位
             const exists = releases.some(r =>
               (r.name || '').includes(short) || (r.body || '').includes(short)
             );
